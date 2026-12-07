@@ -53,6 +53,7 @@ export function VerdictCourtApp() {
   const [caseStatus, setCaseStatus] = useState<CaseStatus>("draft");
   const [benchApproved, setBenchApproved] = useState(false);
   const [respondentConsented, setRespondentConsented] = useState(false);
+  const [deidentifiedConfirmed, setDeidentifiedConfirmed] = useState(false);
   const [recordLocked, setRecordLocked] = useState(false);
   const [notice, setNotice] = useState("Prototype data only — no real filing is published from VC-01.");
 
@@ -62,8 +63,9 @@ export function VerdictCourtApp() {
       respondentConsented,
       benchApproved,
       recordLocked,
+      deidentifiedConfirmed,
     }),
-  }), [benchApproved, caseStatus, draft.mode, recordLocked, respondentConsented]);
+  }), [benchApproved, caseStatus, deidentifiedConfirmed, draft.mode, recordLocked, respondentConsented]);
 
   function go(next: Tab) {
     setTab(next);
@@ -92,9 +94,12 @@ export function VerdictCourtApp() {
       setCaseStatus("respondent_pending");
       setNotice("Bench Review approved. Named two-sided case is still private pending respondent consent.");
     } else {
+      // Hypothetical mode: Bench approval is recorded together with the
+      // de-identification attestation the state machine now requires.
+      setDeidentifiedConfirmed(true);
       setRecordLocked(true);
       setCaseStatus("record_lock");
-      setNotice("Bench Review approved for anonymized hypothetical mode. Moderated record is now locked for the next gate.");
+      setNotice("Bench Review approved for anonymized hypothetical mode. De-identification attested. Moderated record is now locked for the next gate.");
     }
   }
 
@@ -155,6 +160,7 @@ export function VerdictCourtApp() {
             mode={draft.mode}
             benchApproved={benchApproved}
             respondentConsented={respondentConsented}
+            deidentifiedConfirmed={deidentifiedConfirmed}
             recordLocked={recordLocked}
             approveBench={approveBench}
             recordConsent={recordConsent}
@@ -293,8 +299,8 @@ function VerdictReveal() {
   </>;
 }
 
-function AdminBench({ status, mode, benchApproved, respondentConsented, recordLocked, approveBench, recordConsent, mayLock }: { status: CaseStatus; mode: CaseMode; benchApproved:boolean; respondentConsented:boolean; recordLocked:boolean; approveBench:()=>void; recordConsent:()=>void; mayLock:boolean }) {
-  return <><Header kicker="Admin Bench" title="Private pre-publication control" subtitle="Nothing becomes public from VC-01 until eligibility, identity exposure, consent, evidence and prohibited-subject checks clear."/><div className="grid"><article className="card half"><div className="kicker">Current Gate</div><h2>{status.replaceAll("_", " ")}</h2><ul className="audit-list"><li>Adult-only pilot</li><li>Bench Review cannot be bypassed</li><li>Named public mode requires respondent consent</li><li>Hypothetical mode requires de-identification</li><li>Raw evidence remains private until moderated</li></ul>{status === "bench_review" && <button className="btn" onClick={approveBench}>Approve eligible demo filing</button>}{status === "respondent_pending" && <button className="btn" onClick={recordConsent}>Record demo respondent consent</button>}</article><article className="card half"><div className="kicker">Gate Telemetry</div><div className="gate-grid"><Gate label="Mode" value={mode}/><Gate label="Bench approved" value={benchApproved ? "yes":"no"}/><Gate label="Respondent consent" value={respondentConsented ? "yes":"no"}/><Gate label="Record locked" value={recordLocked ? "yes":"no"}/><Gate label="Direct lock allowed" value={mayLock ? "yes":"no"}/></div></article><article className="card full"><div className="kicker">Prohibited MVP categories</div><p className="meta">Violent or sexual-crime allegations, child abuse, domestic-violence adjudication, active litigation/restraining orders, immigration status, medical diagnosis disputes, intimate imagery, minors as parties, self-harm threats, exact financial account data and professional malpractice claims remain out of scope.</p></article></div></>;
+function AdminBench({ status, mode, benchApproved, respondentConsented, deidentifiedConfirmed, recordLocked, approveBench, recordConsent, mayLock }: { status: CaseStatus; mode: CaseMode; benchApproved:boolean; respondentConsented:boolean; deidentifiedConfirmed:boolean; recordLocked:boolean; approveBench:()=>void; recordConsent:()=>void; mayLock:boolean }) {
+  return <><Header kicker="Admin Bench" title="Private pre-publication control" subtitle="Nothing becomes public from VC-01 until eligibility, identity exposure, consent, evidence and prohibited-subject checks clear."/><div className="grid"><article className="card half"><div className="kicker">Current Gate</div><h2>{status.replaceAll("_", " ")}</h2><ul className="audit-list"><li>Adult-only pilot</li><li>Bench Review cannot be bypassed</li><li>Named public mode requires respondent consent</li><li>Hypothetical mode requires de-identification</li><li>Raw evidence remains private until moderated</li></ul>{status === "bench_review" && <button className="btn" onClick={approveBench}>Approve eligible demo filing</button>}{status === "respondent_pending" && <button className="btn" onClick={recordConsent}>Record demo respondent consent</button>}</article><article className="card half"><div className="kicker">Gate Telemetry</div><div className="gate-grid"><Gate label="Mode" value={mode}/><Gate label="Bench approved" value={benchApproved ? "yes":"no"}/><Gate label="Respondent consent" value={respondentConsented ? "yes":"no"}/><Gate label="De-identification attested" value={deidentifiedConfirmed ? "yes":"no"}/><Gate label="Record locked" value={recordLocked ? "yes":"no"}/><Gate label="Direct lock allowed" value={mayLock ? "yes":"no"}/></div></article><article className="card full"><div className="kicker">Prohibited MVP categories</div><p className="meta">Violent or sexual-crime allegations, child abuse, domestic-violence adjudication, active litigation/restraining orders, immigration status, medical diagnosis disputes, intimate imagery, minors as parties, self-harm threats, exact financial account data and professional malpractice claims remain out of scope.</p></article></div></>;
 }
 
 function FeaturePill({ title, text }: { title: string; text: string }) {
