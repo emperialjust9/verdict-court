@@ -96,3 +96,18 @@ repo.
   require it).
 - No transactional email/SMS exists in this product yet; Supabase Auth's
   built-in mail is the staging default until a provider is chosen.
+
+## 6. Deferred one-line CI change (token scope)
+
+Add a Test step to `.github/workflows/ci.yml` between Typecheck and Lint:
+
+```yaml
+      - name: Test
+        run: npm test
+```
+
+This change is **not** in the readiness branch: the GitHub OAuth token
+available to Egypt cannot create/update workflow files (no `workflow`
+scope). Whoever merges with a scoped token should include it; until then
+CI runs typecheck + lint + build, and the test suite runs locally
+(33/33 green at the readiness commit).
