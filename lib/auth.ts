@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { isAuthEnabled, type Profile } from "@/lib/auth-shared";
 
 /**
  * Auth seam (readiness build, 2026-12-07) — flag-OFF by default.
@@ -9,19 +10,14 @@ import { createClient } from "@/lib/supabase/server";
  * Supabase is not configured, every function reports "disabled" and the
  * prototype behaves exactly as VC-01 did. Turning the flag on is a founder
  * go-live step (checklist F3), after a Supabase project exists.
+ *
+ * The flag check and Profile type live in lib/auth-shared.ts (no
+ * server-only imports) so browser code can use them too; they are
+ * re-exported here for the readiness build's original import sites.
  */
 
-export function isAuthEnabled(): boolean {
-  return process.env.NEXT_PUBLIC_VC_AUTH_ENABLED === "true";
-}
-
-export type Profile = {
-  user_id: string;
-  display_name: string;
-  handle: string | null;
-  is_adult_verified: boolean;
-  is_moderator: boolean;
-};
+export { isAuthEnabled };
+export type { Profile };
 
 export type CurrentUserResult =
   | { enabled: false }

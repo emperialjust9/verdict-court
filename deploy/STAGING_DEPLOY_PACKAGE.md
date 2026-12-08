@@ -1,4 +1,4 @@
-# Verdict Court — Staging Deployment Package (readiness build, 2026-12-07)
+# Verdict Court — Staging Deployment Package (readiness build, 2026-12-07; data-path update 2026-12-08)
 
 **Shape: Vercel (Next.js app) + Supabase (Postgres/Auth/Edge Functions).**
 Nothing in this package is deployed. Every account, key, and project below
@@ -13,16 +13,29 @@ repo.
 
 ## 1. What exists today
 
-- Next.js 16 / React 19 single-page prototype (VC-01), local-state only.
+- Next.js 16 / React 19 single-page prototype (VC-01), local-state by
+  default — and, since the 2026-12-08 data-path build, fully wired to the
+  data layer behind the same flag: with `NEXT_PUBLIC_VC_AUTH_ENABLED`
+  OFF the app is byte-for-byte the VC-01 prototype (verified by a
+  rendered-output diff at the data-path commit); with it ON, filing,
+  statements, exhibits, Bench transitions, consent, and voting all read
+  and write through `lib/data/repository.ts` + Supabase.
 - `lib/case-state.ts` state machine with the Bench Review gate — now also
   enforcing hypothetical-mode de-identification (readiness addition).
+  The repository derives every transition's context from stored facts
+  (party-row consent, the Bench's moderation action + de-id attestation,
+  statement locks) and refuses any move `canTransition` refuses.
 - Supabase helpers (`lib/supabase/*`, `proxy.ts`) + auth/data seams behind
-  flags (`lib/auth.ts`, `lib/data/cases.ts`) — **OFF by default**.
+  flags (`lib/auth.ts`, `lib/data/cases.ts`, `lib/data/browser.ts`) —
+  **OFF by default**.
 - `ai-clerk` Edge Function reference (OpenAI `gpt-5-mini`, server-side key).
 - Billing route `app/api/billing/gumroad-ping` — **inert (404) until
   `VC_BILLING_ENABLED` is set with complete config**.
 - Test floor: `npm test` (Vitest) — state machine gates, vote
-  qualification, billing verification/mapping, policy taxonomy.
+  qualification, billing verification/mapping, policy taxonomy,
+  data-layer integration against an RLS-modeling in-memory client
+  (8 tests), and the SQL policies themselves against real Postgres
+  (PGlite, 17 tests). **58/58 green at the data-path commit.**
 
 ## 2. Environment variables (names only)
 
@@ -51,9 +64,16 @@ repo.
 
 1. Founder creates a **disposable** Supabase project (F2).
 2. Apply, in order: `supabase/schema-recovered.sql` →
-   `supabase/rls-starter.sql` → `supabase/migrations/20261207_readiness_rls_billing.sql`.
+   `supabase/rls-starter.sql` → `supabase/migrations/20261207_readiness_rls_billing.sql`
+   → `supabase/migrations/20261208_data_layer_rls.sql` (case_parties
+   policies, moderator case updates, the aggregate `case_vote_tally`
+   view, and the tightened filer-update policy — see its header; local
+   verification already caught one starter hole with it, §5).
 3. Egypt verifies RLS behavior against the policy matrix in the migration
-   header (party/filer/moderator/public-view cases) with test users.
+   headers (party/filer/moderator/public-view cases) with test users.
+   This live pass is still required: the local PGlite suite proves the
+   policy text against real Postgres, but Supabase's auth, default
+   grants, and PostgREST layer can only be proven on a real project.
 4. Only after the disposable pass: repeat on the production project.
 
 ## 4. Go-live sequence
@@ -65,11 +85,32 @@ repo.
 4. Create the Vercel project from this repo; set §2 env vars (auth and
    billing flags still OFF); deploy to a staging URL; verify `/api/health`
    and the prototype flows.
-5. Flip `NEXT_PUBLIC_VC_AUTH_ENABLED=true`; verify sign-up → profile →
-   adult-verification flag → draft case → Bench flow end-to-end with test
-   accounts; wire the UI's local-state flows to `lib/data/cases.ts`
-   (remaining Egypt build step, scheduled at this point in the sequence —
-   the seams and RLS are ready for it).
+5. Flip `NEXT_PUBLIC_VC_AUTH_ENABLED=true` and run the **UI data-path
+   verification** (the wiring shipped 2026-12-08; this step now verifies
+   it against the live project instead of building it):
+   a. Sign up two test accounts (filer + respondent) and one moderator;
+      set `is_adult_verified` (and `is_moderator` for the Bench account)
+      in `profiles` — there is no admin UI for the flags yet.
+   b. As the filer: File a Case (two-sided), entering the respondent's
+      account ID (from the Supabase Auth dashboard) in the data-mode
+      field; confirm the case, petitioner party, and statement rows land
+      and the status shows `bench_review`.
+   c. As the moderator: approve from the Admin Bench → status
+      `respondent_pending`. Confirm a `bench_approve` moderation action
+      exists.
+   d. As the respondent: record consent from the Bench → confirm the
+      party row is stamped and a `consent_records` row exists; the status
+      must NOT have moved (consent alone never publishes).
+   e. As the moderator: Lock the record → statements show
+      `is_locked = true`; the case appears on the Home docket (the
+      `public_cases` view); open deliberation.
+   f. As a third, adult-verified account: cast a vote from the Jury Room;
+      confirm the tally reads from `case_vote_tally` and counts only
+      qualified ballots; confirm a party/filer ballot is refused.
+   g. Repeat (b)–(f) in hypothetical mode: Bench approval must carry the
+      de-identification attestation and lock the record in one move.
+   h. Flip the flag back OFF and confirm the prototype behaves exactly
+      as VC-01 (local state, demo data) — the kill switch.
 6. Founder creates the Gumroad $49/user/month listing + completes Gumroad
    Payments (F4/F5); sets the Ping URL to
    `https://<domain>/api/billing/gumroad-ping?key=<VC_BILLING_PING_SECRET>`;
@@ -90,10 +131,23 @@ repo.
   list (fine at pilot scale). If the user base grows, replace with a
   billing-identities table keyed by email — the `PingDeps` seam isolates
   the change to one function.
-- The age gate is still a client-side attestation in the prototype; the
-  production build must bind filing/voting to the server-side
-  `profiles.is_adult_verified` flag (the RLS insert policies already
-  require it).
+- The age gate is still a client-side attestation in the prototype UI;
+  on the data path the binding is real — the RLS insert policies require
+  the server-side `profiles.is_adult_verified` flag for filing and
+  voting, and the repository checks it before writes. A flag-ON session
+  whose profile is not adult-verified can look, but cannot file or vote.
+- There is still no sign-up/log-in UI: sessions come from Supabase Auth
+  however the pilot provisions them (dashboard-created users are the
+  staging default). The data path needs a session; without one it shows
+  a notice and writes nothing.
+- Two-sided filing takes the respondent's account ID as a raw field in
+  data mode (pilot tooling). A real invite flow (email/handle lookup +
+  consent request) is a product build, not a wiring detail.
+- Local verification found (and the data-layer migration tightens) a
+  starter-policy hole: the filer's case-update WITH CHECK never
+  restricted the NEW status, so a filer could have written any lifecycle
+  status onto their own draft at the database level. Proven closed in
+  tests/rls-pglite.test.ts; the application never relied on the hole.
 - No transactional email/SMS exists in this product yet; Supabase Auth's
   built-in mail is the staging default until a provider is chosen.
 
@@ -110,4 +164,5 @@ This change is **not** in the readiness branch: the GitHub OAuth token
 available to Egypt cannot create/update workflow files (no `workflow`
 scope). Whoever merges with a scoped token should include it; until then
 CI runs typecheck + lint + build, and the test suite runs locally
-(33/33 green at the readiness commit).
+(58/58 green at the data-path commit, including the PGlite RLS suite —
+note it adds ~6s and an `@electric-sql/pglite` devDependency).
